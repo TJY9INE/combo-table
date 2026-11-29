@@ -50,10 +50,11 @@ function snd(k,n=1){if(mute)return;try{
 /* ================= network ================= */
 async function api(a,extra={}){
  const body=Object.assign({a},ME?{code:ME.code,pid:ME.pid,token:ME.token}:{},extra);
- const r=await fetch(FN,{method:'POST',headers:{'Content-Type':'application/json',apikey:SB_KEY},body:JSON.stringify(body)});
- const j=await r.json().catch(()=>({error:'Network error'}));if(j.error)throw new Error(j.error);if(j.view&&ME)apply(j.view);return j}
-let pendingR=false;async function refresh(){if(!ME)return;if(busy){pendingR=true;return}busy=true;pendingR=false;try{await api('state')}catch(e){if(/Not in this room|Room not found|removed you/.test(e.message)){if(/removed you/.test(e.message))setTimeout(()=>toast('The host removed you from the room',3500),300);ME=null;saveMe();show('home')}}finally{busy=false;if(pendingR){pendingR=false;setTimeout(refresh,30)}}}
-async function doAct(a,extra){snd('tap');try{await api(a,extra)}catch(e){toast(e.message)}}
+ const ac=new AbortController(),to=setTimeout(()=>ac.abort(),a==='state'?6000:9000);let r;
+ try{r=await fetch(FN,{method:'POST',headers:{'Content-Type':'application/json',apikey:SB_KEY},body:JSON.stringify(body),signal:ac.signal})}catch(e){clearTimeout(to);throw new Error('SLOW')}
+ const j=await r.json().catch(()=>({error:'Network error'}));clearTimeout(to);if(j.error)throw new Error(j.error);if(j.view&&ME)apply(j.view);return j}
+let pendingR=false;async function refresh(){if(!ME)return;if(busy){pendingR=true;return}busy=true;pendingR=false;try{await api('state')}catch(e){if(e.message==='SLOW'||/Busy/.test(e.message)){pendingR=true}else if(/Not in this room|Room not found|removed you/.test(e.message)){if(/removed you/.test(e.message))setTimeout(()=>toast('The host removed you from the room',3500),300);ME=null;saveMe();show('home')}}finally{busy=false;if(pendingR){pendingR=false;setTimeout(refresh,30)}}}
+async function doAct(a,extra){snd('tap');try{await api(a,extra)}catch(e){if(e.message==='SLOW'||/Busy/.test(e.message)){toast('Slow connection — syncing…',1500);refresh()}else toast(e.message)}}
 function subscribe(){try{if(chan){chan.unsubscribe();chan=null}const sb=supabase.createClient(SB_URL,SB_KEY);
  chan=sb.channel('rv_'+ME.code).on('postgres_changes',{event:'*',schema:'public',table:'room_ver',filter:'code=eq.'+ME.code},()=>refresh()).subscribe()}catch(e){}
  clearInterval(pollT);pollT=setInterval(()=>{refresh();tickTimer()},2500)}
